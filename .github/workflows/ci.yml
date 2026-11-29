@@ -1,8 +1,10 @@
 name: CI
-# 推送/PR:Go 质量 + amd64 构建 + ipk 组装 + OpenWrt rootfs 容器内 opkg 安装冒烟。
+# 推送(仅 main)/PR:Go 质量 + amd64 构建 + ipk 组装 + OpenWrt rootfs 容器内 opkg 安装冒烟。
+# ⚠️ push 必须只挂 main：此前 branches:["**"] 与 pull_request 双触发 ⇒ 同分支两轮 CI
+# 并行跑 smoke ⇒ 互争 opkg 源/rootfs 资源双双失败（2026-11-29 实录 3 次）。
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 env:
@@ -11,6 +13,10 @@ env:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
