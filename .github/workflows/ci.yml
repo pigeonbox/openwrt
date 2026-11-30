@@ -194,13 +194,13 @@ jobs:
             n=0
             until opkg update >/dev/null 2>&1; do
               n=$((n+1))
-              if [ "$n" -ge 3 ]; then
+              if [ "$n" -ge 5 ]; then
                 echo "opkg update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
                 opkg update
                 break
               fi
-              echo "opkg update 第 ${n} 次失败（外源限流常见），20s 后重试…" >&2
-              sleep 20
+              echo "opkg update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
+              sleep 30
             done
             opkg install /pkg/pigeonbox_0.0.0-1_x86_64.ipk
             sleep 3
@@ -266,13 +266,13 @@ jobs:
             n=0
             until apk update >/dev/null 2>&1; do
               n=$((n+1))
-              if [ "$n" -ge 3 ]; then
+              if [ "$n" -ge 5 ]; then
                 echo "apk update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
                 apk update
                 break
               fi
-              echo "apk update 第 ${n} 次失败（外源限流常见），20s 后重试…" >&2
-              sleep 20
+              echo "apk update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
+              sleep 30
             done
             apk add --allow-untrusted /tmp/pigeonbox-0.0.0.apk
             sleep 3
