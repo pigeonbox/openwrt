@@ -9,7 +9,12 @@
 # ⚠️ ipk 新增依赖时必须同步本文件（否则离线冒烟会缺依赖而红——这是有意的信号）。
 FROM openwrt/rootfs:x86-64-23.05.6
 
-# 构建期允许较长重试（源抖动是常态；失败则本周不更新镜像，门禁继续用上一版）。
-RUN sh -c 'n=0; until opkg update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then opkg update; exit 1; fi; sleep 20; done' \
+# ⚠️ 构建期 /var/lock **不存在**（rootfs 里 /var→/tmp，procd/init 尚未跑过）：
+#    - opkg 自己要先建 /var/lock/opkg.lock；
+#    - redis-server 的 postinst（rc.common/procd）也要建 /var/lock/procd_redis.lock。
+#    2026-12-05 首次构建实录：缺目录 ⇒ opkg_conf_load 失败（且旧的 `|| true` 会
+#    把失败吞掉、推一个没装 redis 的空壳镜像）——先补目录，且清理步骤单独容错。
+RUN mkdir -p /var/lock \
+ && sh -c 'n=0; until opkg update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then opkg update; exit 1; fi; sleep 20; done' \
  && opkg install redis-server \
- && opkg clean 2>/dev/null || true
+ && (opkg clean >/dev/null 2>&1 || true)
