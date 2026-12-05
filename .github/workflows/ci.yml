@@ -18,6 +18,8 @@ env:
 
 permissions:
   contents: read
+  # 拉取 GHCR 上的预烘焙冒烟基镜像（私有包 ⇒ 需要 packages: read；缺失会永远回退）
+  packages: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
