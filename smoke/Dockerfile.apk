@@ -3,5 +3,8 @@
 # ⚠️ apk 包新增依赖时必须同步本文件。
 FROM openwrt/rootfs:x86-64-25.12.5
 
-RUN sh -c 'n=0; until apk update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then apk update; exit 1; fi; sleep 20; done' \
+# 同 opkg 代：构建期 /var/lock 不存在，redis-server 的 postinst（procd）会因
+# `/var/lock/procd_redis.lock: nonexistent directory` 失败（2026-12-05 实录）。
+RUN mkdir -p /var/lock \
+ && sh -c 'n=0; until apk update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then apk update; exit 1; fi; sleep 20; done' \
  && apk add redis-server
