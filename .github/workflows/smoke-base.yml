@@ -1,0 +1,42 @@
+name: Smoke Base Image
+
+# 冒烟基镜像（opkg 23.05 / apk 25.12）：预装 redis-server，冒烟不再依赖
+# downloads.openwrt.org 的运行时可达性。
+#
+# 为什么（2026-12-05 实录）：外源全 feed 503 在 11-30 / 12-02 / 12-05 多次击穿
+# openwrt 冒烟（bump PR 停滞、preflight CI 基线红）。容器内重试只能缓解；
+# 根治 = 把唯一外部依赖预装进镜像，冒烟只装本地 ipk。
+#
+# 构建失败（源抖动）不影响门禁：冒烟继续用上一版镜像，本工作流下周重建。
+on:
+  schedule:
+    - cron: "20 4 * * 1" # 每周一 04:20 UTC（与 drill 03:40 / verify 02:30 错开）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: opkg
+            dockerfile: smoke/Dockerfile.opkg
+            image: ghcr.io/pigeonbox/openwrt-smoke:23.05.6
+          - name: apk
+            dockerfile: smoke/Dockerfile.apk
+            image: ghcr.io/pigeonbox/openwrt-smoke:25.12.5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 登录 GHCR
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: 构建并推送
+        run: |
+          set -euo pipefail
+          docker build -f "${{ matrix.dockerfile }}" -t "${{ matrix.image }}" smoke
+          docker push "${{ matrix.image }}"

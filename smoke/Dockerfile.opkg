@@ -1,0 +1,15 @@
+# 冒烟基镜像（opkg 代 / 23.05 系）：预装 redis-server，解除冒烟对
+# downloads.openwrt.org 的**运行时**依赖。
+#
+# 为什么（2026-12-05 实录）：外源全 feed 503（wget returned 8）在 11-30/12-02/12-05
+# 多次击穿冒烟并卡住发布列车；容器内重试只能缓解。根治 = 把冒烟所需的唯一外部依赖
+# （ipk 的 `Depends: libc, redis-server`）预装进镜像，冒烟只装本地 ipk。
+#
+# 由 .github/workflows/smoke-base.yml 每周重建并推送 ghcr.io/pigeonbox/openwrt-smoke。
+# ⚠️ ipk 新增依赖时必须同步本文件（否则离线冒烟会缺依赖而红——这是有意的信号）。
+FROM openwrt/rootfs:x86-64-23.05.6
+
+# 构建期允许较长重试（源抖动是常态；失败则本周不更新镜像，门禁继续用上一版）。
+RUN sh -c 'n=0; until opkg update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then opkg update; exit 1; fi; sleep 20; done' \
+ && opkg install redis-server \
+ && opkg clean 2>/dev/null || true
