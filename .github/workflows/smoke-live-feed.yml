@@ -1,0 +1,47 @@
+name: Smoke Live-Feed Canary
+
+# 非阻断 canary（2026-12-05 立）：预烘焙基镜像让冒烟与外源脱钩后，「全新安装靠
+# downloads.openwrt.org 解析依赖」这条真实链路只能靠本 canary 观察。
+# 失败只开/更新常驻 issue，不参与任何 PR / 列车门禁。
+on:
+  schedule:
+    - cron: "40 5 * * *" # 每日 05:40 UTC（与 drill 03:40 / verify 02:30 错开）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  opkg-live-feed:
+    name: 官方源 live-feed 安装（stock rootfs）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 真实外源安装（opkg update + opkg install redis-server）
+        run: |
+          set -euo pipefail
+          docker rm -f fcb-canary >/dev/null 2>&1 || true
+          docker run -d --name fcb-canary openwrt/rootfs:x86-64-23.05.6 /sbin/init
+          trap 'docker rm -f fcb-canary >/dev/null 2>&1 || true' EXIT
+          sleep 10
+          docker exec fcb-canary sh -eux -c 'opkg update && opkg install redis-server'
+      - name: 失败 ⇒ 开/更新常驻 issue（不阻断 PR）
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create upstream-feed -R "$GITHUB_REPOSITORY" --color FBCA04 \
+            --description "OpenWrt 官方源可达性 canary 失败" --force 2>/dev/null || true
+          {
+            echo "官方源 live-feed canary 失败（$(date -u '+%F %T') UTC）"
+            echo ""
+            echo "[run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          } > body.md
+          NUM=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --label upstream-feed --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --label upstream-feed \
+              --title "🛰 upstream-feed: OpenWrt 官方源 canary 失败" --body-file body.md
+          fi
