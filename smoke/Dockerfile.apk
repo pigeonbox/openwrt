@@ -1,0 +1,7 @@
+# 冒烟基镜像（apk 代 / 25.12 系）：预装 redis-server（同 opkg 代口径）。
+# 由 .github/workflows/smoke-base.yml 每周重建并推送 ghcr.io/pigeonbox/openwrt-smoke。
+# ⚠️ apk 包新增依赖时必须同步本文件。
+FROM openwrt/rootfs:x86-64-25.12.5
+
+RUN sh -c 'n=0; until apk update >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 15 ]; then apk update; exit 1; fi; sleep 20; done' \
+ && apk add redis-server
