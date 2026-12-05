@@ -8,11 +8,18 @@ on:
   pull_request:
 
 env:
-  SMOKE_IMAGE: openwrt/rootfs:x86-64-23.05.6   # 对齐 iStoreOS 基线(22.03/23.05 系,opkg/ipk)
-  SMOKE_IMAGE_APK: openwrt/rootfs:x86-64-25.12.5   # apk3 新代(opkg→apk 迁移后)
+  # 冒烟基镜像：预装 redis-server（冒烟唯一外部依赖）⇒ 冒烟**不依赖外源运行时可达**。
+  # 每周一由 smoke-base.yml 重建；构建失败时门禁继续用上一版。
+  SMOKE_IMAGE: ghcr.io/pigeonbox/openwrt-smoke:23.05.6   # 对齐 iStoreOS 基线(22.03/23.05 系,opkg/ipk)
+  SMOKE_IMAGE_APK: ghcr.io/pigeonbox/openwrt-smoke:25.12.5   # apk3 新代(opkg→apk 迁移后)
+  # 回退：预烘焙镜像拉不到（首次/构建未跑）时用官方 rootfs，行为回到「容器内 retry 外源」
+  SMOKE_IMAGE_STOCK: openwrt/rootfs:x86-64-23.05.6
+  SMOKE_IMAGE_APK_STOCK: openwrt/rootfs:x86-64-25.12.5
 
 permissions:
   contents: read
+  # 拉取 GHCR 上的预烘焙冒烟基镜像（私有包 ⇒ 需要 packages: read；缺失会永远回退）
+  packages: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -180,28 +187,45 @@ jobs:
         with:
           name: packages-x86_64
           path: dist
+      - name: 登录 GHCR（冒烟基镜像）
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: 解析冒烟镜像（预烘焙优先；缺则回退官方 rootfs）
+        id: img
+        run: |
+          set -euo pipefail
+          if docker pull "$SMOKE_IMAGE" >/dev/null 2>&1; then
+            echo "image=$SMOKE_IMAGE" >> "$GITHUB_OUTPUT"
+            echo "prebaked=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::预烘焙冒烟镜像不可用（首次/构建未跑）⇒ 回退官方 rootfs，外源抖动仍可能卡"
+            echo "image=$SMOKE_IMAGE_STOCK" >> "$GITHUB_OUTPUT"
+            echo "prebaked=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: opkg 安装冒烟(全新安装 + 升级路径 + 随包 p2pc)
         # rootfs 镜像默认 Cmd 为空会秒退,须显式 /sbin/init 起 OpenWrt 引导
         # (procd 托管 + postinst 自动启用/启动),再 exec 进去做断言。
         run: |
           docker rm -f fcb-smoke >/dev/null 2>&1 || true
-          docker run -d --name fcb-smoke -v "$PWD/dist:/pkg:ro" "${SMOKE_IMAGE}" /sbin/init
+          docker run -d --name fcb-smoke -v "$PWD/dist:/pkg:ro" "${{ steps.img.outputs.image }}" /sbin/init
           sleep 10
-          docker exec fcb-smoke sh -eux -c '
-            # 外源限流重试：downloads.openwrt.org 对 runner IP 间歇拒绝（wget 7/8）——
-            # 2026-11-29 单日 8 次实录、两次卡死发布列车（bump PR 停滞 / preflight CI 基线红）。
-            # 静默重试 2 轮×20s；仍失败 ⇒ 第 3 次带输出复跑（-e 按其退出码判红，真故障不掩盖）。
-            n=0
-            until opkg update >/dev/null 2>&1; do
-              n=$((n+1))
-              if [ "$n" -ge 5 ]; then
-                echo "opkg update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
-                opkg update
-                break
-              fi
-              echo "opkg update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
-              sleep 30
-            done
+          docker exec -e PREBAKED="${{ steps.img.outputs.prebaked }}" fcb-smoke sh -eux -c '
+            # 预烘焙镜像：redis-server 已预装 ⇒ 列表刷新失败**不阻断**（外源 503 时仍能验证
+            # 安装/升级/钩子）；回退官方 rootfs 时保持原有严格重试（真故障不掩盖）。
+            if [ "${PREBAKED:-0}" = "1" ]; then
+              opkg update >/dev/null 2>&1 || echo "预烘焙镜像：外源列表刷新失败，忽略（依赖已预装）" >&2
+            else
+              n=0
+              until opkg update >/dev/null 2>&1; do
+                n=$((n+1))
+                if [ "$n" -ge 5 ]; then
+                  echo "opkg update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
+                  opkg update
+                  break
+                fi
+                echo "opkg update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
+                sleep 30
+              done
+            fi
             opkg install /pkg/pigeonbox_0.0.0-1_x86_64.ipk
             sleep 3
             wget -qO- http://127.0.0.1:12345/ping
@@ -254,26 +278,44 @@ jobs:
         with:
           name: packages-x86_64
           path: dist
+      - name: 登录 GHCR（冒烟基镜像）
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: 解析冒烟镜像（预烘焙优先；缺则回退官方 rootfs）
+        id: img
+        run: |
+          set -euo pipefail
+          if docker pull "$SMOKE_IMAGE_APK" >/dev/null 2>&1; then
+            echo "image=$SMOKE_IMAGE_APK" >> "$GITHUB_OUTPUT"
+            echo "prebaked=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::预烘焙冒烟镜像不可用（首次/构建未跑）⇒ 回退官方 rootfs，外源抖动仍可能卡"
+            echo "image=$SMOKE_IMAGE_APK_STOCK" >> "$GITHUB_OUTPUT"
+            echo "prebaked=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: apk 安装冒烟(全新安装 + 升级路径 + 随包 p2pc)
         run: |
           docker rm -f fcb-smoke-apk >/dev/null 2>&1 || true
-          docker run -d --name fcb-smoke-apk "${SMOKE_IMAGE_APK}" /sbin/init
+          docker run -d --name fcb-smoke-apk "${{ steps.img.outputs.image }}" /sbin/init
           sleep 10
           docker cp dist/pigeonbox-0.0.0-r0_x86_64.apk fcb-smoke-apk:/tmp/pigeonbox-0.0.0.apk
           docker cp dist/pigeonbox-0.0.1-r0_x86_64.apk fcb-smoke-apk:/tmp/pigeonbox-0.0.1.apk
-          docker exec fcb-smoke-apk sh -eux -c '
-            # 同 opkg：外源限流重试（apk 镜像同属外部依赖，同类风险先手防）
-            n=0
-            until apk update >/dev/null 2>&1; do
-              n=$((n+1))
-              if [ "$n" -ge 5 ]; then
-                echo "apk update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
-                apk update
-                break
-              fi
-              echo "apk update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
-              sleep 30
-            done
+          docker exec -e PREBAKED="${{ steps.img.outputs.prebaked }}" fcb-smoke-apk sh -eux -c '
+            # 同 opkg：预烘焙镜像下列表刷新失败不阻断；回退 rootfs 时保持严格重试。
+            if [ "${PREBAKED:-0}" = "1" ]; then
+              apk update >/dev/null 2>&1 || echo "预烘焙镜像：外源列表刷新失败，忽略（依赖已预装）" >&2
+            else
+              n=0
+              until apk update >/dev/null 2>&1; do
+                n=$((n+1))
+                if [ "$n" -ge 5 ]; then
+                  echo "apk update 连续失败（外源/网络真故障），带输出复跑归因：" >&2
+                  apk update
+                  break
+                fi
+                echo "apk update 第 ${n} 次失败（外源限流常见），30s 后重试…" >&2
+                sleep 30
+              done
+            fi
             apk add --allow-untrusted /tmp/pigeonbox-0.0.0.apk
             sleep 3
             wget -qO- http://127.0.0.1:12345/ping
