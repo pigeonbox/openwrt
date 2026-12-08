@@ -48,8 +48,10 @@ jobs:
           # 手动 dispatch 时按输入版本检出对应 tag,产物与 tag 严格一致
           ref: ${{ inputs.version || github.ref_name }}
       - name: 版本一致性断言(VERSION/go.mod 钉版与 DEPS.env 对齐)
+        env:
+          REL_TAG: ${{ inputs.version || github.ref_name }}
         run: |
-          VER=${{ inputs.version || github.ref_name }}
+          VER="$REL_TAG"
           if [ -f VERSION ]; then
             [ "$(cat VERSION)" = "${VER#v}" ] || { echo "::error::VERSION=$(cat VERSION) ≠ tag $VER——发版走 hub 列车 bump,勿手改 VERSION"; exit 1; }
             . ./DEPS.env
@@ -64,12 +66,15 @@ jobs:
         with:
           go-version: "1.27.4"
       - name: 交叉编译(CGO_ENABLED=0,纯 Go sqlite)
+        env:
+          REL_TAG: ${{ inputs.version || github.ref_name }}
+          BUILD_SHA: ${{ github.sha }}
         run: |
           # GOWORK=off:钉版构建(否则在 hub 工作区里会联编本地 core ⇒ 版本幽灵)
           CGO_ENABLED=0 GOWORK=off GOOS=linux GOARCH=${{ matrix.goarch }} go build \
             -ldflags="-w -s \
-            -X 'github.com/oekit/core/version.Version=${{ inputs.version || github.ref_name }}' \
-            -X 'github.com/oekit/core/version.BuildCommit=${{ github.sha }}' \
+            -X 'github.com/oekit/core/version.Version=${REL_TAG}' \
+            -X 'github.com/oekit/core/version.BuildCommit=${BUILD_SHA}' \
             -X 'github.com/oekit/core/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)'" \
             -o dist/pigeonbox ./cmd/pigeonbox
       - name: 随包 p2pc(DEPS.env P2PC_REF 钉版+sha256 校验)
@@ -90,10 +95,11 @@ jobs:
       - name: 前端构建 + 双格式打包(ipk + 签名 apk)
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+          REL_TAG: ${{ inputs.version || github.ref_name }}
         run: |
           # 前端自包含在本仓 web/(钉版可复现性=web/package.json 的 frontend-core tgz)
           ./scripts/build-frontend.sh
-          VERSION="${{ inputs.version || github.ref_name }}"
+          VERSION="$REL_TAG"
           ./scripts/build-ipk.sh ${{ matrix.arch }} "${VERSION#v}"
           # aarch64 额外出 aarch64_cortex-a53 ipk 变体(iStore 官方源收录要求的
           # opkg 架构名;同一 arm64 静态二进制,仅 control 元数据不同),提交 istore-repo 直接取用
@@ -106,9 +112,11 @@ jobs:
       # 包内文件清单断言（发布物级）：**真正发出去的包**必须含随包 p2pc/p2pcweb。
       # 打包脚本漏装时 CI 冒烟那份也会漏 ⇒ 必须在发布链路上再断言一次。
       - name: 发布包内文件清单断言(含随包 p2pc/p2pcweb)
+        env:
+          REL_TAG: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          VER="${{ inputs.version || github.ref_name }}"
+          VER="$REL_TAG"
           for f in dist/pigeonbox_${VER#v}-1_*.ipk; do
             [ -f "$f" ] || continue
             ./scripts/assert-pkg-contents.sh "$f" usr/bin/pigeonbox usr/bin/p2pc usr/bin/p2pcweb usr/bin/pb
@@ -123,7 +131,6 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -141,7 +148,7 @@ jobs:
       - name: 挂本仓 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VER: ${{ github.ref_name }}
+          VER: ${{ inputs.version || github.ref_name }}
         run: |
           gh release view "${VER}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || \
             gh release create "${VER}" --repo "${GITHUB_REPOSITORY}" \
@@ -180,7 +187,7 @@ jobs:
           gh release edit "${TAG}" --repo pigeonbox/pigeonbox --latest=false || true
           echo "已回挂到 pigeonbox/pigeonbox Releases"
 
-      - name: 回调 hub 列车编排器(唤醒 advance 核对完成度;回调丢失由 hub 15 分钟 sweep 兜底,不阻断发布)
+      - name: 回调 hub 列车编排器(唤醒 advance 核对完成度;回调丢失由 hub 定时 sweep 兜底[约每 2~4 小时],不阻断发布)
         env:
           CB_TOKEN: ${{ secrets.PB_BOT_TOKEN }}
           TAG: openwrt-${{ inputs.version || github.ref_name }}
