@@ -102,10 +102,8 @@ for pair in "p2pc-${TRIPLE}:p2pc" "p2pc-web-${TRIPLE}:p2pcweb"; do
   dest="${pair##*:}"
   sha="$(_sha_of "$asset")"
   if [ -z "$sha" ]; then
-    # ⚠️ 资产不在 checksums.txt 里 ⇒ 原脚本的 `grep | sha256sum -c` 拿到空输入、
-    #    sha256sum 对空输入返回 0 ⇒ **实际一次校验都没做**却判绿（fail-open）。
-    #    本次保持**逐字等价**（不校验 ⇒ 不失败），并在此显式告警。
-    log_warn "checksums.txt 里没有 ${asset} ⇒ 不做 sha256 校验（原脚本同口径）"
+    # openwrt#246：校验和缺失一律 fail-closed，禁止跳过校验安装未验字节的二进制。
+    die 1 "checksums.txt 缺少 ${asset} 的校验和，拒绝安装未校验资产"
   fi
   rc=0
   fetch_asset "$asset" "$sha" || rc=$?
