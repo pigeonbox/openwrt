@@ -2,16 +2,16 @@ module github.com/pigeonbox/openwrt
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/cloudwego/hertz v0.10.6
 	github.com/glebarez/go-sqlite v1.23.0
-	github.com/oekit/core v0.23.0
-	github.com/pigeonbox/core v0.58.0
+	github.com/oekit/core v0.23.1
+	github.com/pigeonbox/core v0.59.0
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
@@ -45,7 +45,7 @@ require (
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/jlaffaye/ftp v0.2.4 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
+	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
@@ -57,14 +57,14 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/oagentkit/guardx v0.30.1 // indirect
+	github.com/oagentkit/guardx v0.31.0 // indirect
 	github.com/oagentkit/runtime v0.14.1 // indirect
-	github.com/oekit/authx v0.17.1 // indirect
+	github.com/oekit/authx v0.17.2 // indirect
 	github.com/oekit/concurrency v0.45.0 // indirect
-	github.com/oekit/gormx v0.17.0 // indirect
-	github.com/oekit/logx v0.15.0 // indirect
+	github.com/oekit/gormx v0.17.1 // indirect
+	github.com/oekit/logx v0.15.1 // indirect
 	github.com/oekit/pkg v0.76.0 // indirect
-	github.com/oekit/redisx v0.20.0 // indirect
+	github.com/oekit/redisx v0.20.2 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/philhofer/fwd v1.2.1 // indirect
