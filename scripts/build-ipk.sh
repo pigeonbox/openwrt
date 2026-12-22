@@ -106,6 +106,8 @@ EOF
 echo "/etc/config/pigeonbox" >"$CONTROL/conffiles"
 install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.postinst" "$CONTROL/postinst"
 install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.prerm" "$CONTROL/prerm"
+# 卸载清理 /etc/rc.d 自启链接（iStore review linkease/istore-repo#810）
+install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.postrm" "$CONTROL/postrm"
 
 # ---- tar 属主统一 root:root(GNU/BSD tar 旗标不同;mac 须关 AppleDouble) ----
 # 格式强制 ustar/gnu:macOS bsdtar 默认 pax-restricted,文件带扩展属性时写入

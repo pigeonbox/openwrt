@@ -1,6 +1,6 @@
 #!/bin/sh
-# ipk prerm:升级/卸载前停服务(升级后由新包 postinst 重新拉起)
-# 卸载不删数据:/etc/pigeonbox/ 保留,彻底清除请手动删除该目录
+# ipk prerm / apk pre-deinstall:升级/卸载前停服务(升级后由新包 postinst/post-install 重新拉起)
+# 卸载不删数据:/etc/pigeonbox/ 与数据目录保留,彻底清除请手动删除该目录
 [ -n "${IPKG_INSTROOT:-}" ] && exit 0
 
 # ── shellkit POSIX 子集（设备侧唯一可用的 shellkit 形态）──────────────────

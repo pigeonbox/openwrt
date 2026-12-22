@@ -88,6 +88,13 @@ install -m 0644 "$REPO_ROOT/luci/view/pigeonbox/page.js" "$DATA/www/luci-static/
 
 POSTINST="$STAGING/post-install"
 install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.post-install" "$POSTINST"
+# 卸载钩子（iStore review linkease/istore-repo#810）：此前 apk 只挂
+# post-install/post-upgrade ⇒ 卸载既不停服也不清 /etc/rc.d 自启链接。
+# pre-deinstall 复用 prerm（停服）；post-deinstall 复用 postrm（清自启链接）。
+PRERM="$STAGING/pre-deinstall"
+POSTRM="$STAGING/post-deinstall"
+install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.prerm" "$PRERM"
+install -m 0755 "$REPO_ROOT/openwrt/pigeonbox.postrm" "$POSTRM"
 
 mkdir -p "$REPO_ROOT/$OUTDIR"
 APKOUT="$REPO_ROOT/$OUTDIR"
@@ -116,6 +123,7 @@ if [ -n "${APK_BIN:-}" ]; then
   "$APK_BIN" "${SIGN_ARGS[@]}" mkpkg "${INFO_ARGS[@]}" \
     --files "$DATA" \
     --script "post-install:${POSTINST}" --script "post-upgrade:${POSTINST}" \
+    --script "pre-deinstall:${PRERM}" --script "post-deinstall:${POSTRM}" \
     --output "$OUT_APK"
 else
   KEYMOUNT=()
@@ -129,6 +137,7 @@ else
     alpine:edge apk "${KEYARG[@]}" mkpkg "${INFO_ARGS[@]}" \
     --files "/staging/data" \
     --script "post-install:/staging/post-install" --script "post-upgrade:/staging/post-install" \
+    --script "pre-deinstall:/staging/pre-deinstall" --script "post-deinstall:/staging/post-deinstall" \
     --output "/out/$(basename "$OUT_APK")"
 fi
 

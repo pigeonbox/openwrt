@@ -266,6 +266,21 @@ jobs:
             done
             test -n "$bak_found"
             echo "升级前快照: $bak_found"
+            # 卸载清理（iStore review linkease/istore-repo#810）：
+            # postinst enable 建了 /etc/rc.d/S??pigeonbox；卸载须 prerm 停服 +
+            # postrm 删自启链接，不残留运行进程或悬空链接；配置/数据保留。
+            ls /etc/rc.d/S[0-9]*pigeonbox >/dev/null 2>&1
+            opkg remove pigeonbox
+            if ls /etc/rc.d/*pigeonbox >/dev/null 2>&1; then
+              echo "卸载后残留自启链接:" >&2
+              ls -l /etc/rc.d/*pigeonbox >&2
+              exit 1
+            fi
+            if ps w | grep '[u]sr/bin/pigeonbox'; then
+              echo "卸载后 pigeonbox 进程仍在运行" >&2
+              exit 1
+            fi
+            test -f /etc/config/pigeonbox
           '
           docker rm -f fcb-smoke
 
@@ -355,5 +370,19 @@ jobs:
             done
             test -n "$bak_found"
             echo "升级前快照: $bak_found"
+            # 卸载钩子（iStore review linkease/istore-repo#810）：
+            # apk 此前只挂 post-install/post-upgrade ⇒ 卸载不停服/不删自启链接。
+            ls /etc/rc.d/S[0-9]*pigeonbox >/dev/null 2>&1
+            apk del pigeonbox
+            if ls /etc/rc.d/*pigeonbox >/dev/null 2>&1; then
+              echo "apk 卸载后残留自启链接:" >&2
+              ls -l /etc/rc.d/*pigeonbox >&2
+              exit 1
+            fi
+            if ps w | grep '[u]sr/bin/pigeonbox'; then
+              echo "apk 卸载后 pigeonbox 进程仍在运行（pre-deinstall 未生效）" >&2
+              exit 1
+            fi
+            test -f /etc/config/pigeonbox
           '
           docker rm -f fcb-smoke-apk

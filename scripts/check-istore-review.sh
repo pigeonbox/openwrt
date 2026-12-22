@@ -14,11 +14,19 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INIT_RELPATH="openwrt/pigeonbox.init"
 ACL_RELPATH="luci/acl.d/luci-app-pigeonbox.json"
+BUILD_IPK_RELPATH="scripts/build-ipk.sh"
+BUILD_APK_RELPATH="scripts/build-apk.sh"
+POSTRM_RELPATH="openwrt/pigeonbox.postrm"
+PRERM_RELPATH="openwrt/pigeonbox.prerm"
 
 check_tree() {
   root="$1"
   init="$root/$INIT_RELPATH"
   acl="$root/$ACL_RELPATH"
+  ipk_build="$root/$BUILD_IPK_RELPATH"
+  apk_build="$root/$BUILD_APK_RELPATH"
+  postrm="$root/$POSTRM_RELPATH"
+  prerm="$root/$PRERM_RELPATH"
   fail=0
 
   if [ ! -f "$init" ]; then
@@ -48,6 +56,49 @@ check_tree() {
     fail=1
   fi
 
+  # ③ IPK 卸载清理 /etc/rc.d 自启链接（postrm 存在 + 打包进控制区 + 有清理语句）
+  if [ ! -f "$postrm" ]; then
+    echo "✗ 缺 $POSTRM_RELPATH"
+    fail=1
+  elif grep -qE 'rm -f /etc/rc\.d/.*pigeonbox' "$postrm"; then
+    echo "✓ postrm 清理 /etc/rc.d 自启链接"
+  else
+    echo "✗ postrm 未清理 /etc/rc.d 自启链接（卸载会残留悬空启动链接）"
+    fail=1
+  fi
+  if [ -f "$ipk_build" ] && grep -qE 'pigeonbox\.postrm.*CONTROL/postrm' "$ipk_build"; then
+    echo "✓ build-ipk 把 postrm 装进控制区"
+  else
+    echo "✗ build-ipk 未把 postrm 装进控制区（CONTROL/postrm）"
+    fail=1
+  fi
+
+  # ④ APK 卸载钩子（pre-deinstall 停服 + post-deinstall 清链接；两个打包分支都要挂）
+  if [ -f "$prerm" ] && grep -q '/etc/init.d/pigeonbox stop' "$prerm"; then
+    echo "✓ pre-deinstall/prerm 停服语句在位"
+  else
+    echo "✗ prerm 缺 /etc/init.d/pigeonbox stop（APK pre-deinstall 无法停服）"
+    fail=1
+  fi
+  n_pre=0
+  n_post=0
+  if [ -f "$apk_build" ]; then
+    n_pre=$(grep -c -- '--script "pre-deinstall:' "$apk_build" || true)
+    n_post=$(grep -c -- '--script "post-deinstall:' "$apk_build" || true)
+  fi
+  if [ "$n_pre" -ge 2 ]; then
+    echo "✓ build-apk 两个打包分支都挂 pre-deinstall"
+  else
+    echo "✗ build-apk 缺 pre-deinstall 钩子（APK 卸载不会停服）"
+    fail=1
+  fi
+  if [ "$n_post" -ge 2 ]; then
+    echo "✓ build-apk 两个打包分支都挂 post-deinstall"
+  else
+    echo "✗ build-apk 缺 post-deinstall 钩子（APK 卸载残留自启链接）"
+    fail=1
+  fi
+
   return "$fail"
 }
 
@@ -58,13 +109,20 @@ selfcheck() {
   # rc=0 且 OK≠1 ⇒ 没跑到结尾却没留失败码（bash 3.2 未定义变量坑）⇒ 判失败。
   # shellcheck disable=SC2154  # rc/OK 在 trap 体内引用，静态看不见
   trap 'rc=$?; rm -rf "$tmp"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi; if [ "${OK:-0}" != 1 ]; then exit 1; fi; exit 0' EXIT
-  mkdir -p "$tmp/openwrt" "$tmp/luci/acl.d"
+  mkdir -p "$tmp/openwrt" "$tmp/luci/acl.d" "$tmp/scripts"
+  copy_all() {
+    cp "$ROOT/$INIT_RELPATH" "$tmp/$INIT_RELPATH"
+    cp "$ROOT/$ACL_RELPATH" "$tmp/$ACL_RELPATH"
+    cp "$ROOT/$POSTRM_RELPATH" "$tmp/$POSTRM_RELPATH"
+    cp "$ROOT/$PRERM_RELPATH" "$tmp/$PRERM_RELPATH"
+    cp "$ROOT/$BUILD_IPK_RELPATH" "$tmp/$BUILD_IPK_RELPATH"
+    cp "$ROOT/$BUILD_APK_RELPATH" "$tmp/$BUILD_APK_RELPATH"
+  }
 
   ok=0
 
   # 正常态：与仓内同款 ⇒ 必须绿
-  cp "$ROOT/$INIT_RELPATH" "$tmp/$INIT_RELPATH"
-  cp "$ROOT/$ACL_RELPATH" "$tmp/$ACL_RELPATH"
+  copy_all
   if check_tree "$tmp" >/dev/null; then
     echo "✓ 正常态 ⇒ 绿（判据不会无脑报红）"
   else
@@ -98,6 +156,46 @@ selfcheck() {
     ok=1
   else
     echo "✓ 「ACL JSON 损坏」⇒ 判红"
+  fi
+
+  copy_all
+  # 变异④：postrm 去掉 rc.d 清理行 ⇒ 必须红
+  grep -v 'rm -f /etc/rc\.d/' "$ROOT/$POSTRM_RELPATH" >"$tmp/$POSTRM_RELPATH" || true
+  if check_tree "$tmp" >/dev/null; then
+    echo "✗ 「postrm 不清理 rc.d」未被判红"
+    ok=1
+  else
+    echo "✓ 「postrm 不清理 rc.d」⇒ 判红"
+  fi
+
+  copy_all
+  # 变异⑤：build-ipk 不装 postrm ⇒ 必须红
+  grep -v 'pigeonbox\.postrm.*CONTROL/postrm' "$ROOT/$BUILD_IPK_RELPATH" >"$tmp/$BUILD_IPK_RELPATH" || true
+  if check_tree "$tmp" >/dev/null; then
+    echo "✗ 「build-ipk 缺 postrm 安装」未被判红"
+    ok=1
+  else
+    echo "✓ 「build-ipk 缺 postrm 安装」⇒ 判红"
+  fi
+
+  copy_all
+  # 变异⑥：build-apk 不挂 pre-deinstall ⇒ 必须红
+  grep -v -- '--script "pre-deinstall:' "$ROOT/$BUILD_APK_RELPATH" >"$tmp/$BUILD_APK_RELPATH" || true
+  if check_tree "$tmp" >/dev/null; then
+    echo "✗ 「build-apk 缺 pre-deinstall」未被判红"
+    ok=1
+  else
+    echo "✓ 「build-apk 缺 pre-deinstall」⇒ 判红"
+  fi
+
+  copy_all
+  # 变异⑦：build-apk 不挂 post-deinstall ⇒ 必须红
+  grep -v -- '--script "post-deinstall:' "$ROOT/$BUILD_APK_RELPATH" >"$tmp/$BUILD_APK_RELPATH" || true
+  if check_tree "$tmp" >/dev/null; then
+    echo "✗ 「build-apk 缺 post-deinstall」未被判红"
+    ok=1
+  else
+    echo "✓ 「build-apk 缺 post-deinstall」⇒ 判红"
   fi
 
   if [ "$ok" -eq 0 ]; then

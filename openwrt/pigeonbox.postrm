@@ -1,0 +1,15 @@
+#!/bin/sh
+# ipk postrm / apk post-deinstall：卸载后清理 /etc/rc.d 自启链接。
+#
+# 背景（iStore 上架 review，linkease/istore-repo#810）：
+#   postinst 安装时会 /etc/init.d/pigeonbox enable ⇒ 在 /etc/rc.d/ 生成
+#   S??pigeonbox 链接；但 opkg/apk 卸载不会删除运行时生成的 rc.d 链接
+#   ⇒ 卸载后会遗留悬空的自启动链接。本钩子只在**卸载**时清理这些链接。
+#   IPK 升级会以 "upgrade" 调用 postrm ⇒ 保留链接（新包 postinst 会重申 enable）。
+# 卸载不删数据：/etc/config/pigeonbox 与数据目录保留，彻底清除请手动删除。
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+case "${1:-}" in
+  upgrade*) exit 0 ;;
+esac
+rm -f /etc/rc.d/S[0-9]*pigeonbox /etc/rc.d/K[0-9]*pigeonbox
+exit 0
